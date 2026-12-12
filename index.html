@@ -19,7 +19,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#03051a;font-family:
 #hint{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:40;background:rgba(10,10,40,.45);border:1px solid rgba(255,255,255,.18);padding:9px 20px;border-radius:999px;font-size:13.5px;letter-spacing:.08em;color:rgba(255,255,255,.9);white-space:nowrap;backdrop-filter:blur(8px);max-width:94vw;overflow:hidden;text-overflow:ellipsis}
 #nextBtn{position:fixed;bottom:70px;right:22px;z-index:41;background:linear-gradient(135deg,#7b5cff,#ff5ca8);border:none;color:#fff;font-size:15px;font-weight:600;padding:13px 26px;border-radius:999px;cursor:pointer;box-shadow:0 6px 28px rgba(160,90,255,.55);display:none}
 #nextBtn.show{display:block}
-#camWrap{position:fixed;right:16px;bottom:118px;width:132px;height:99px;border-radius:12px;overflow:hidden;border:1.5px solid rgba(255,255,255,.45);z-index:39;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5);background:#000}
+#camWrap{position:fixed;right:16px;bottom:118px;width:168px;height:126px;border-radius:12px;overflow:hidden;border:1.5px solid rgba(255,255,255,.45);z-index:39;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5);background:#000}
 #camWrap.on{display:block}
 #cam{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #gestureTag{position:absolute;left:0;right:0;bottom:0;background:rgba(5,5,30,.65);font-size:11px;text-align:center;padding:3px 0;letter-spacing:.15em}
@@ -447,19 +447,19 @@ addEventListener("dblclick",e=>{if(e.target.closest(".card"))return;if(stage>=3)
 addEventListener("keydown",e=>{if(e.code==="Space"||e.code==="ArrowRight"){e.preventDefault();nextAction()}});
 
 /* ---------- camera hand gestures (MediaPipe Hands) ---------- */
-let camStream=null,handsObj=null,camRunning=false,prevGesture="",lastGestureAt=0,lastHandX=null,lastHandY=null,gestureStreak=0,swipeAccX=0,swipeAccY=0,lastSwipeAt=0,pinchStart=0,pinchFired=false;
+let camStream=null,handsObj=null,camRunning=false,prevGesture="",lastGestureAt=0,lastHandX=null,lastHandY=null,gestureStreak=0,swipeAccX=0,swipeAccY=0,lastSwipeAt=0,pinchStart=0,pinchFired=false,pinchHeldMs=0,lastFrameAt=0;
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
 async function initCamera(){
   if(camRunning)return;
   try{
     toast("正在开启摄像头手势…请允许摄像头权限",3200);
     if(!window.Hands)await loadScript("https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js");
-    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:640},height:{ideal:480}},audio:false});
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:false});
     const v=$("cam");v.srcObject=camStream;await v.play();
     $("camWrap").classList.add("on");$("camBtn").textContent="✋ 手势开";
     if(!handsObj){
       handsObj=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
-      handsObj.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.45,minTrackingConfidence:.45});
+      handsObj.setOptions({maxNumHands:1,modelComplexity:(innerWidth<820||navigator.hardwareConcurrency<=4)?0:1,minDetectionConfidence:.5,minTrackingConfidence:.5});
       handsObj.onResults(onHands);
     }
     camRunning=true;
@@ -470,7 +470,7 @@ async function initCamera(){
       if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(loop);
       else requestAnimationFrame(loop);};
     loop();
-    toast("✋ 手势已开启：张开手掌=下一步，捏合=打开/放大");
+    toast("✋ 手势已开启 · 右下角小窗会显示识别到的手势");
   }catch(err){
     console.warn(err);
     toast("摄像头没开起来（可能被拒绝），已切换触屏/按钮操作，效果一样能玩",4200);
@@ -483,31 +483,59 @@ function stopCamera(){
   camStream=null;HAND.active=false;$("camWrap").classList.remove("on");$("cursor").style.display="none";$("camBtn").textContent="✋ 手势";
 }
 $("camBtn").addEventListener("click",()=>camRunning?stopCamera():initCamera());
+let smoothLm=null;const fingerState=[false,false,false,false];
+let pinchState=false;const gestureHist=[];let stableGesture="hand";
+function smoothLandmarks(raw){
+  if(!smoothLm||smoothLm.length!==raw.length){smoothLm=raw.map(p=>({x:p.x,y:p.y}));return smoothLm;}
+  raw.forEach((p,i)=>{smoothLm[i].x+=(p.x-smoothLm[i].x)*.55;smoothLm[i].y+=(p.y-smoothLm[i].y)*.55;});
+  return smoothLm;
+}
 function classify(lm){
   const dist=(a,b)=>Math.hypot(lm[a].x-lm[b].x,lm[a].y-lm[b].y);
-  const ext=(tip,pip)=>dist(tip,0)>dist(pip,0)*1.08;
-  const idx=ext(8,6),mid=ext(12,10),ring=ext(16,14),pinky=ext(20,18);
+  const angle=(a,b,c)=>{ // angle at b, degrees; ~180 = straight finger
+    const v1x=lm[a].x-lm[b].x,v1y=lm[a].y-lm[b].y,v2x=lm[c].x-lm[b].x,v2y=lm[c].y-lm[b].y;
+    const m=Math.hypot(v1x,v1y)*Math.hypot(v2x,v2y)||1e-6;
+    return Math.acos(Math.max(-1,Math.min(1,(v1x*v2x+v1y*v2y)/m)))*180/Math.PI;};
+  const fingers=[[5,6,8],[9,10,12],[13,14,16],[17,18,20]];
+  const ext=fingers.map(([mcp,pip,tip],i)=>{
+    const ang=angle(mcp,pip,tip),reach=dist(tip,0)/Math.max(dist(pip,0),1e-6);
+    if(fingerState[i])fingerState[i]=!(ang<118||reach<1.02);
+    else fingerState[i]=(ang>152&&reach>1.10);
+    return fingerState[i];});
+  const [idx,mid,ring,pinky]=ext;
   const handSize=Math.max(dist(0,9),.05);
-  const pinch=dist(4,8)/handSize<.42;
-  const count=[idx,mid,ring,pinky].filter(Boolean).length;
-  if(pinch&&!mid)return"pinch";
-  if(count===0)return"fist";
-  if(idx&&mid&&!ring&&!pinky)return"peace";
-  if(count>=3)return"open";
-  if(pinch)return"pinch";
-  return"hand";
+  const pinchRatio=dist(4,8)/handSize;
+  if(pinchState)pinchState=pinchRatio<.52;else pinchState=pinchRatio<.38;
+  const count=ext.filter(Boolean).length;
+  const pinchLike=pinchState&&(mid||ring||pinky||pinchRatio<.30);
+  let g="hand";
+  if(count>=3&&pinchRatio>.45)g="open";
+  else if(idx&&mid&&!ring&&!pinky)g="peace";
+  else if(pinchLike)g="pinch";
+  else if(count===0)g="fist";
+  else if(count>=3)g="open";
+  return{g,pinchRatio,count,pinchLike};
+}
+function voteGesture(g){
+  gestureHist.push(g);if(gestureHist.length>5)gestureHist.shift();
+  const tally={};gestureHist.forEach(x=>tally[x]=(tally[x]||0)+1);
+  const best=Object.entries(tally).sort((a,b)=>b[1]-a[1])[0];
+  if(best&&best[1]>=3)stableGesture=best[0];
+  return stableGesture;
 }
 function onHands(res){
   const cur=$("cursor"),tag=$("gestureTag");
   if(!res.multiHandLandmarks||!res.multiHandLandmarks.length){
-    cur.style.display="none";tag.textContent="把手放进画面 ✋";prevGesture="";lastHandX=null;lastHandY=null;HAND.active=false;return;
+    cur.style.display="none";tag.textContent="把手放进画面 ✋";prevGesture="";lastHandX=null;lastHandY=null;HAND.active=false;smoothLm=null;gestureHist.length=0;stableGesture="hand";pinchHeldMs=0;return;
   }
-  const lm=res.multiHandLandmarks[0],g=classify(lm);
-  const hx=(1-lm[9].x)*W,hy=lm[9].y*H;
+  const lm=smoothLandmarks(res.multiHandLandmarks[0]);
+  const info=classify(lm),rawG=info.g,g=voteGesture(rawG);
+  const palm=[0,5,9,13,17].reduce((a,i)=>({x:a.x+lm[i].x/5,y:a.y+lm[i].y/5}),{x:0,y:0});
+  const hx=(1-palm.x)*W,hy=palm.y*H;
   HAND.tx=hx;HAND.ty=hy;HAND.active=true;HAND.seen=performance.now();HAND.gesture=g;
   cur.style.display="block";cur.style.left=HAND.x+"px";cur.style.top=HAND.y+"px";
   cur.classList.toggle("pinch",g==="pinch");
-  tag.textContent={open:"🖐 张开手掌",pinch:"🤏 捏合",peace:"✌️ 剪刀手",fist:"✊ 握拳",hand:"✋ 已识别"}[g];
+  tag.textContent={open:"🖐 张开手掌",pinch:"🤏 捏合",peace:"✌️ 剪刀手",fist:"✊ 握拳",hand:"✋ 已识别"}[g]+(stage===5&&info.pinchLike?` ${Math.min(100,Math.round(pinchHeldMs/6))}%`:"");
   if(stage===5&&lastHandX!==null){
     const dx=hx-lastHandX,dy=hy-lastHandY,nowMs=performance.now();
     if(bigIdx>=0){
@@ -521,17 +549,21 @@ function onHands(res){
     }
   }
   lastHandX=hx;lastHandY=hy;
-  if(stage===5&&g==="pinch"){
-    if(!pinchStart){pinchStart=performance.now();pinchFired=false;}
-    const held=performance.now()-pinchStart;
-    cur.style.transform=`translate(-50%,-50%) scale(${1+Math.min(held/650,1)*.9})`;
-    if(held>650&&!pinchFired){pinchFired=true;lastGestureAt=performance.now();
+  const frameNow=performance.now(),dtF=lastFrameAt?Math.min(frameNow-lastFrameAt,120):33;lastFrameAt=frameNow;
+  if(stage===5&&info.pinchLike){
+    pinchHeldMs+=dtF;
+    cur.style.transform=`translate(-50%,-50%) scale(${1+Math.min(pinchHeldMs/600,1)*.9})`;
+    if(pinchHeldMs>600&&!pinchFired){pinchFired=true;lastGestureAt=frameNow;
       if(bigIdx>=0){closeBig();toast("🤏 图片已关闭");}
       else showBig(selectedIdx>=0?selectedIdx:frontCard());}
-  }else{pinchStart=0;pinchFired=false;cur.style.transform="translate(-50%,-50%)";}
+  }else{
+    pinchHeldMs=Math.max(0,pinchHeldMs-dtF*2.2); // brief misreads don't reset progress
+    if(pinchHeldMs===0)pinchFired=false;
+    cur.style.transform="translate(-50%,-50%)";
+  }
   const now=performance.now();
   gestureStreak=(g===prevGesture)?gestureStreak+1:1;
-  if(gestureStreak===2&&now-lastGestureAt>650&&g!=="hand"){
+  if(gestureStreak===2&&now-lastGestureAt>550&&g!=="hand"){
     lastGestureAt=now;
     if(stage===1||stage===2){if(g==="open"||g==="pinch"||g==="peace")skipWait();}
     else if(g==="open"){if(stage===3)openGift();else if(stage===5){if(closeBig())toast("🖐 图片已关闭");else galVel=3.2}}
