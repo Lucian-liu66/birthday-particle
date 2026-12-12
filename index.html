@@ -179,7 +179,7 @@ if(params.get("name")||params.get("to"))$("inName").value=params.get("name")||pa
 if(params.get("age"))$("inAge").value=params.get("age");
 const CFG={name:"刘礼铭",age:18,bless:"",photos:[]};
 let stage=0, busy=false, galRot=0, galVel=.12, bigIdx=-1, zoom=1;
-const HINTS={0:"填好名字和年龄，点「开始」",1:"倒计时…",2:"",3:"🤏 捏合 / 🖐 张开手掌 打开礼物（也可点下一步）",4:"✌️ 剪刀手进入照片星云 · 拖动可旋转",5:"拖动旋转星云 · 🤏 捏合放大一张 · ✊ 握拳返回蛋糕",6:"🎆 生日快乐 · 点「再看一次」重播"};
+const HINTS={0:"填好名字和年龄，点「开始」",1:"✋ 移动手掌，倒计时数字会跟随你 · 张开手掌快进",2:"✋ 移动手掌，年龄粒子会跟随你 · 张开手掌快进",3:"🤏 捏合 / 🖐 张开手掌 打开礼物（也可点下一步）",4:"✌️ 剪刀手进入照片星云 · 拖动可旋转",5:"拖动旋转星云 · 🤏 捏合放大一张 · ✊ 握拳返回蛋糕",6:"🎆 生日快乐 · 点「再看一次」重播"};
 function toast(m,ms=2600){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("on"),ms)}
 function setHint(){$("hint").textContent=HINTS[stage]||"";$("nextBtn").classList.toggle("show",[3,4,5].includes(stage));
   $("nextBtn").textContent=stage===3?"打开礼物 🎁":stage===4?"照片星云 ✌️":"结尾 →";}
@@ -191,6 +191,8 @@ function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight
 addEventListener("resize",resize);resize();
 const NP=innerWidth<640?1700:2800, parts=[], stars=[], meteors=[], bursts=[];
 let hue=222, hueTarget=222, mode="orbit", explodeT=0;
+const HAND={x:innerWidth/2,y:innerHeight/2,tx:innerWidth/2,ty:innerHeight/2,active:false,gesture:"",seen:0};
+const trail=[];
 for(let i=0;i<NP;i++)parts.push({x:Math.random()*innerWidth,y:Math.random()*innerHeight,tx:0,ty:0,vx:0,vy:0,s:.8+Math.random()*1.9,ph:Math.random()*6.28,sp:.5+Math.random()});
 for(let i=0;i<340;i++)stars.push({x:Math.random(),y:Math.random(),s:Math.random()*1.7+.3,ph:Math.random()*6.28});
 function orbitTargets(t){
@@ -244,12 +246,26 @@ function draw(now){
     ctx.strokeStyle=mg;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x-m.vx*11,m.y-m.vy*11);ctx.stroke();});
   if(mode==="orbit")orbitTargets(t);
   if(mode==="explode"&&now-explodeT>1500)mode="orbit";
+  // hand-follow: smooth hand pos, whole formation drifts toward hand
+  HAND.x+=(HAND.tx-HAND.x)*.35;HAND.y+=(HAND.ty-HAND.y)*.35;
+  const handFresh=HAND.active&&now-HAND.seen<600;
+  const followK=mode==="text"?.42:.16;
+  const offX=handFresh?(HAND.x-W/2)*followK:0, offY=handFresh?(HAND.y-H*.46)*followK:0;
+  if(handFresh&&(stage===1||stage===2)&&Math.random()<.85)
+    trail.push({x:HAND.x+(Math.random()-.5)*26,y:HAND.y+(Math.random()-.5)*26,vx:(Math.random()-.5)*1.2,vy:-.4-Math.random(),life:1});
   ctx.globalCompositeOperation="lighter";
+  for(let i=trail.length-1;i>=0;i--){const q=trail[i];q.x+=q.vx;q.y+=q.vy;q.life-=.025;
+    if(q.life<=0){trail.splice(i,1);continue}
+    ctx.fillStyle=`hsla(${hue+25},95%,76%,${q.life*.85})`;
+    ctx.beginPath();ctx.arc(q.x,q.y,2.4*q.life+.6,0,6.283);ctx.fill();}
   parts.forEach((p,i)=>{
     if(mode==="explode"){p.x+=p.vx;p.y+=p.vy;p.vx*=.965;p.vy=p.vy*.965+.045;}
     else{const wob=mode==="text"?1.1:5;
-      p.x+=(p.tx+Math.sin(t*1.7*p.sp+p.ph)*wob-p.x)*.055;
-      p.y+=(p.ty+Math.cos(t*1.5*p.sp+p.ph)*wob-p.y)*.055;}
+      p.x+=(p.tx+offX+Math.sin(t*1.7*p.sp+p.ph)*wob-p.x)*(mode==="text"?.085:.055);
+      p.y+=(p.ty+offY+Math.cos(t*1.5*p.sp+p.ph)*wob-p.y)*(mode==="text"?.085:.055);
+      if(handFresh){const dx=HAND.x-p.x,dy=HAND.y-p.y,d2=dx*dx+dy*dy;
+        if(d2<48400&&d2>900){const d=Math.sqrt(d2),f=(1-d/220)*.55;
+          p.x+=dx/d*f*3.2+(-dy/d)*f*2.1;p.y+=dy/d*f*3.2+(dx/d)*f*2.1;}}}
     const tw=.55+.45*Math.sin(t*3*p.sp+p.ph);
     ctx.fillStyle=`hsla(${hue+(i%70)-20},95%,${68+tw*24}%,${.5+tw*.5})`;
     ctx.beginPath();ctx.arc(p.x,p.y,p.s*(mode==="text"?1.15:.85),0,6.283);ctx.fill();
@@ -318,6 +334,10 @@ function frontCard(){
 
 /* ---------- stages ---------- */
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let skipResolve=null;
+function waitSkip(ms){return new Promise(r=>{const to=setTimeout(()=>{skipResolve=null;r()},ms);
+  skipResolve=()=>{clearTimeout(to);skipResolve=null;r()};});}
+function skipWait(){if(skipResolve)skipResolve();}
 function showLayer(id){
   ["intro","giftLayer","cakeLayer","photoLayer","finaleLayer"].forEach(x=>$(x).classList.toggle("on",x===id));
   if(id!=="photoLayer"){$("bigCard").classList.remove("on");bigIdx=-1}
@@ -325,10 +345,10 @@ function showLayer(id){
 }
 async function runCountdown(){
   if(busy)return;busy=true;stage=1;showLayer(null);
-  for(const [n,h] of [[3,222],[2,272],[1,322]]){hueTarget=h;textTargets(String(n),1.15);await sleep(1050);explode();await sleep(260);}
+  for(const [n,h] of [[3,222],[2,272],[1,322]]){hueTarget=h;textTargets(String(n),1.15);await waitSkip(1250);explode();await sleep(260);}
   stage=2;setHint();hueTarget=292;
-  if(CFG.age>1){textTargets((CFG.age-1)+"岁");await sleep(1600);explode();await sleep(320);}
-  hueTarget=330;textTargets(CFG.age+"岁");await sleep(2100);
+  if(CFG.age>1){textTargets((CFG.age-1)+"岁");await waitSkip(1800);explode();await sleep(320);}
+  hueTarget=330;textTargets(CFG.age+"岁");await waitSkip(2300);
   stage=3;mode="orbit";hueTarget=262;$("giftScene").classList.remove("open");showLayer("giftLayer");busy=false;
 }
 async function openGift(){
@@ -370,7 +390,8 @@ $("playBtn").addEventListener("click",async()=>{
   document.title=`祝 ${CFG.name} ${CFG.age}岁生日快乐`;
   buildCards();fillTexts();showLayer(null);
   startMusic();
-  if($("inCam").checked)initCamera();
+  if($("inCam").checked){toast("正在开启摄像头…把手放进画面，倒计时会跟随你的手 ✋",3600);
+    await Promise.race([initCamera(),sleep(9000)]);}
   runCountdown();
 });
 
@@ -416,7 +437,7 @@ addEventListener("dblclick",e=>{if(stage>=3){explode();firework(e.clientX,e.clie
 addEventListener("keydown",e=>{if(e.code==="Space"||e.code==="ArrowRight"){e.preventDefault();nextAction()}});
 
 /* ---------- camera hand gestures (MediaPipe Hands) ---------- */
-let camStream=null,handsObj=null,camRunning=false,prevGesture="",lastGestureAt=0,lastHandX=null;
+let camStream=null,handsObj=null,camRunning=false,prevGesture="",lastGestureAt=0,lastHandX=null,gestureStreak=0;
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
 async function initCamera(){
   if(camRunning)return;
@@ -428,13 +449,16 @@ async function initCamera(){
     $("camWrap").classList.add("on");$("camBtn").textContent="✋ 手势开";
     if(!handsObj){
       handsObj=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
-      handsObj.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.6});
+      handsObj.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:.45,minTrackingConfidence:.45});
       handsObj.onResults(onHands);
     }
     camRunning=true;
-    const loop=async()=>{if(!camRunning)return;
-      try{await handsObj.send({image:v})}catch(e){}
-      requestAnimationFrame(loop);};
+    let sending=false;
+    const loop=()=>{if(!camRunning)return;
+      if(!sending&&v.readyState>=2){sending=true;
+        handsObj.send({image:v}).catch(()=>{}).finally(()=>{sending=false});}
+      if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(loop);
+      else requestAnimationFrame(loop);};
     loop();
     toast("✋ 手势已开启：张开手掌=下一步，捏合=打开/放大");
   }catch(err){
@@ -446,36 +470,42 @@ async function initCamera(){
 function stopCamera(){
   camRunning=false;
   if(camStream)camStream.getTracks().forEach(t=>t.stop());
-  camStream=null;$("camWrap").classList.remove("on");$("cursor").style.display="none";$("camBtn").textContent="✋ 手势";
+  camStream=null;HAND.active=false;$("camWrap").classList.remove("on");$("cursor").style.display="none";$("camBtn").textContent="✋ 手势";
 }
 $("camBtn").addEventListener("click",()=>camRunning?stopCamera():initCamera());
 function classify(lm){
-  const up=(tip,pip)=>lm[tip].y<lm[pip].y-.02;
-  const idx=up(8,6),mid=up(12,10),ring=up(16,14),pinky=up(20,18);
-  const pinch=Math.hypot(lm[4].x-lm[8].x,lm[4].y-lm[8].y)<.055;
+  const dist=(a,b)=>Math.hypot(lm[a].x-lm[b].x,lm[a].y-lm[b].y);
+  const ext=(tip,pip)=>dist(tip,0)>dist(pip,0)*1.08;
+  const idx=ext(8,6),mid=ext(12,10),ring=ext(16,14),pinky=ext(20,18);
+  const handSize=Math.max(dist(0,9),.05);
+  const pinch=dist(4,8)/handSize<.42;
   const count=[idx,mid,ring,pinky].filter(Boolean).length;
-  if(pinch)return"pinch";
+  if(pinch&&!mid)return"pinch";
   if(count===0)return"fist";
   if(idx&&mid&&!ring&&!pinky)return"peace";
   if(count>=3)return"open";
+  if(pinch)return"pinch";
   return"hand";
 }
 function onHands(res){
   const cur=$("cursor"),tag=$("gestureTag");
   if(!res.multiHandLandmarks||!res.multiHandLandmarks.length){
-    cur.style.display="none";tag.textContent="把手放进画面 ✋";prevGesture="";lastHandX=null;return;
+    cur.style.display="none";tag.textContent="把手放进画面 ✋";prevGesture="";lastHandX=null;HAND.active=false;return;
   }
   const lm=res.multiHandLandmarks[0],g=classify(lm);
   const hx=(1-lm[9].x)*W,hy=lm[9].y*H;
-  cur.style.display="block";cur.style.left=hx+"px";cur.style.top=hy+"px";
+  HAND.tx=hx;HAND.ty=hy;HAND.active=true;HAND.seen=performance.now();HAND.gesture=g;
+  cur.style.display="block";cur.style.left=HAND.x+"px";cur.style.top=HAND.y+"px";
   cur.classList.toggle("pinch",g==="pinch");
   tag.textContent={open:"🖐 张开手掌",pinch:"🤏 捏合",peace:"✌️ 剪刀手",fist:"✊ 握拳",hand:"✋ 已识别"}[g];
   if(g==="pinch"&&stage===5&&lastHandX!==null)galVel=Math.max(-4,Math.min(4,(hx-lastHandX)*.05));
   lastHandX=hx;
   const now=performance.now();
-  if(g!==prevGesture&&now-lastGestureAt>1100&&g!=="hand"){
+  gestureStreak=(g===prevGesture)?gestureStreak+1:1;
+  if(gestureStreak===2&&now-lastGestureAt>650&&g!=="hand"){
     lastGestureAt=now;
-    if(g==="open"){if(stage===3)openGift();else if(stage===5){galVel=2.6;showBig(frontCard())}}
+    if(stage===1||stage===2){if(g==="open"||g==="pinch"||g==="peace")skipWait();}
+    else if(g==="open"){if(stage===3)openGift();else if(stage===5){galVel=2.6;showBig(frontCard())}}
     else if(g==="pinch"){if(stage===3)openGift();else if(stage===5)showBig(frontCard());else if(stage===4)toPhotos()}
     else if(g==="peace"){if(stage===4)toPhotos();else if(stage===5)toFinale();else if(stage===3)openGift()}
     else if(g==="fist"){if(stage===5)backToCake();else if(stage===6)backToCake()}
