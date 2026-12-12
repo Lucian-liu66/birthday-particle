@@ -86,6 +86,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#03051a;font-family:
 #bigCard .scene{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px}
 #bigCard .emo{font-size:110px}
 #bigCard .cap{font-size:22px;letter-spacing:.35em;text-indent:.35em;font-weight:700}
+#bigCard .closeX{position:absolute;top:12px;right:12px;width:38px;height:38px;border-radius:50%;background:rgba(10,8,40,.55);border:1.5px solid rgba(255,255,255,.7);color:#fff;font-size:19px;display:flex;align-items:center;justify-content:center;z-index:2}
 /* finale */
 #finaleLayer{z-index:10;text-align:center;padding:0 20px}
 #finaleLayer .date{letter-spacing:.5em;text-indent:.5em;font-size:13px;color:rgba(255,255,255,.72)}
@@ -127,7 +128,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#03051a;font-family:
     <label class="fileBtn" id="fileLabel">📸 上传照片做成照片星云（可多选，不传用默认卡片）<input type="file" id="inPhotos" accept="image/*" multiple hidden></label>
     <div class="checks"><span>✋ 开启摄像头手势交互</span><input type="checkbox" id="inCam" checked style="width:20px;height:20px;accent-color:#a55cff"></div>
     <button id="playBtn">▶ 开始</button>
-    <div class="gestureGuide"><span>🖐 张开手掌：下一步</span><span>🤏 捏合：打开/放大</span><span>✌️ 剪刀手：照片星云</span><span>✊ 握拳：返回</span></div>
+    <div class="gestureGuide"><span>🖐 张开手掌：下一步</span><span>🤏 捏合：打开/放大</span><span>✌️ 剪刀手：照片星云</span><span>✊ 握拳：关闭图片/返回</span></div>
   </div>
 </section>
 
@@ -179,7 +180,7 @@ if(params.get("name")||params.get("to"))$("inName").value=params.get("name")||pa
 if(params.get("age"))$("inAge").value=params.get("age");
 const CFG={name:"刘礼铭",age:18,bless:"",photos:[]};
 let stage=0, busy=false, galRot=0, galVel=.12, bigIdx=-1, zoom=1;
-const HINTS={0:"填好名字和年龄，点「开始」",1:"✋ 移动手掌，倒计时数字会跟随你 · 张开手掌快进",2:"✋ 移动手掌，年龄粒子会跟随你 · 张开手掌快进",3:"🤏 捏合 / 🖐 张开手掌 打开礼物（也可点下一步）",4:"✌️ 剪刀手进入照片星云 · 拖动可旋转",5:"拖动旋转星云 · 🤏 捏合放大一张 · ✊ 握拳返回蛋糕",6:"🎆 生日快乐 · 点「再看一次」重播"};
+const HINTS={0:"填好名字和年龄，点「开始」",1:"✋ 移动手掌，倒计时数字会跟随你 · 张开手掌快进",2:"✋ 移动手掌，年龄粒子会跟随你 · 张开手掌快进",3:"🤏 捏合 / 🖐 张开手掌 打开礼物（也可点下一步）",4:"✌️ 剪刀手进入照片星云 · 拖动可旋转",5:"👋 左右挥手滑动星云 · 🤏 捏合放大 · ✊ 握拳/下滑 关闭图片",6:"🎆 生日快乐 · 点「再看一次」重播"};
 function toast(m,ms=2600){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("on"),ms)}
 function setHint(){$("hint").textContent=HINTS[stage]||"";$("nextBtn").classList.toggle("show",[3,4,5].includes(stage));
   $("nextBtn").textContent=stage===3?"打开礼物 🎁":stage===4?"照片星云 ✌️":"结尾 →";}
@@ -276,7 +277,8 @@ function draw(now){
       ctx.fillStyle=`hsla(${p.h},95%,72%,${Math.max(p.life,0)})`;ctx.beginPath();ctx.arc(p.x,p.y,2.1,0,6.283);ctx.fill();});
     if(arr[0]&&arr[0].life<=0)bursts.splice(bi,1);});
   ctx.globalCompositeOperation="source-over";
-  if(stage===5){galRot+=galVel;galVel+=(0.12-galVel)*.02;layoutGalaxy();}
+  if(stage===5){const bigOpen=$("bigCard").classList.contains("on");
+    galRot+=galVel;galVel+=(((handFresh||bigOpen)?0:.10)-galVel)*.04;layoutGalaxy();}
 }
 requestAnimationFrame(draw);
 
@@ -309,10 +311,12 @@ function layoutGalaxy(){
 function showBig(i){
   const bc=$("bigCard");
   if(bigIdx===i&&bc.classList.contains("on")){bc.classList.remove("on");bigIdx=-1;return}
-  bigIdx=i;bc.innerHTML=cardHTML(i,true);bc.classList.add("on");
+  bigIdx=i;bc.innerHTML=cardHTML(i,true)+'<div class="closeX">✕</div>';bc.classList.add("on");
   firework(W/2,H*.3);
 }
-$("bigCard").addEventListener("click",()=>{$("bigCard").classList.remove("on");bigIdx=-1});
+function closeBig(){const bc=$("bigCard");if(!bc.classList.contains("on"))return false;
+  bc.classList.remove("on");bigIdx=-1;swipeAccX=0;swipeAccY=0;return true;}
+$("bigCard").addEventListener("click",closeBig);
 function frontCard(){
   const n=cardEls.length;let best=0,bd=1e9;
   for(let i=0;i<n;i++){let a=((galRot+i/n*360)%360+360)%360;if(a>180)a=360-a;if(a<bd){bd=a;best=i}}
@@ -430,14 +434,14 @@ $("fsBtn").addEventListener("click",()=>{
 let drag=null;
 addEventListener("pointerdown",e=>{if(e.target.closest("button,input,label,.panel"))return;drag={x:e.clientX,y:e.clientY}});
 addEventListener("pointermove",e=>{if(!drag)return;const dx=e.clientX-drag.x;drag.x=e.clientX;drag.y=e.clientY;
-  if(stage===5)galVel=Math.max(-4,Math.min(4,dx*.16));});
+  if(stage===5&&bigIdx<0){galRot+=dx*.5;galVel=Math.max(-7,Math.min(7,dx*.5));}});
 addEventListener("pointerup",()=>drag=null);
 addEventListener("wheel",e=>{if(stage===5){zoom=Math.max(.55,Math.min(1.7,zoom-e.deltaY*.0009));layoutGalaxy()}},{passive:true});
 addEventListener("dblclick",e=>{if(stage>=3){explode();firework(e.clientX,e.clientY);setTimeout(()=>{if(stage!==1&&stage!==2)mode="orbit"},1600)}});
 addEventListener("keydown",e=>{if(e.code==="Space"||e.code==="ArrowRight"){e.preventDefault();nextAction()}});
 
 /* ---------- camera hand gestures (MediaPipe Hands) ---------- */
-let camStream=null,handsObj=null,camRunning=false,prevGesture="",lastGestureAt=0,lastHandX=null,gestureStreak=0;
+let camStream=null,handsObj=null,camRunning=false,prevGesture="",lastGestureAt=0,lastHandX=null,lastHandY=null,gestureStreak=0,swipeAccX=0,swipeAccY=0,lastSwipeAt=0;
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
 async function initCamera(){
   if(camRunning)return;
@@ -490,7 +494,7 @@ function classify(lm){
 function onHands(res){
   const cur=$("cursor"),tag=$("gestureTag");
   if(!res.multiHandLandmarks||!res.multiHandLandmarks.length){
-    cur.style.display="none";tag.textContent="把手放进画面 ✋";prevGesture="";lastHandX=null;HAND.active=false;return;
+    cur.style.display="none";tag.textContent="把手放进画面 ✋";prevGesture="";lastHandX=null;lastHandY=null;HAND.active=false;return;
   }
   const lm=res.multiHandLandmarks[0],g=classify(lm);
   const hx=(1-lm[9].x)*W,hy=lm[9].y*H;
@@ -498,17 +502,33 @@ function onHands(res){
   cur.style.display="block";cur.style.left=HAND.x+"px";cur.style.top=HAND.y+"px";
   cur.classList.toggle("pinch",g==="pinch");
   tag.textContent={open:"🖐 张开手掌",pinch:"🤏 捏合",peace:"✌️ 剪刀手",fist:"✊ 握拳",hand:"✋ 已识别"}[g];
-  if(g==="pinch"&&stage===5&&lastHandX!==null)galVel=Math.max(-4,Math.min(4,(hx-lastHandX)*.05));
-  lastHandX=hx;
+  if(stage===5&&lastHandX!==null){
+    const dx=hx-lastHandX,dy=hy-lastHandY,nowMs=performance.now();
+    if(bigIdx>=0){
+      swipeAccX+=dx;swipeAccY+=dy;
+      if(nowMs-lastSwipeAt>450){
+        if(swipeAccY>85){closeBig();lastSwipeAt=nowMs;toast("✊ 图片已关闭");}
+        else if(Math.abs(swipeAccX)>95){
+          const n=cardEls.length,dir=swipeAccX<0?1:-1;
+          showBig(((bigIdx+dir)%n+n)%n);lastSwipeAt=nowMs;swipeAccX=0;swipeAccY=0;}
+      }
+      if(Math.abs(swipeAccX)>260)swipeAccX=0;
+      if(swipeAccY<-120)swipeAccY=0;
+    }else if(g!=="fist"&&Math.abs(dx)>1.5){
+      galRot+=dx*.55;
+      galVel=Math.max(-8,Math.min(8,dx*.55));
+    }
+  }
+  lastHandX=hx;lastHandY=hy;
   const now=performance.now();
   gestureStreak=(g===prevGesture)?gestureStreak+1:1;
   if(gestureStreak===2&&now-lastGestureAt>650&&g!=="hand"){
     lastGestureAt=now;
     if(stage===1||stage===2){if(g==="open"||g==="pinch"||g==="peace")skipWait();}
-    else if(g==="open"){if(stage===3)openGift();else if(stage===5){galVel=2.6;showBig(frontCard())}}
-    else if(g==="pinch"){if(stage===3)openGift();else if(stage===5)showBig(frontCard());else if(stage===4)toPhotos()}
-    else if(g==="peace"){if(stage===4)toPhotos();else if(stage===5)toFinale();else if(stage===3)openGift()}
-    else if(g==="fist"){if(stage===5)backToCake();else if(stage===6)backToCake()}
+    else if(g==="open"){if(stage===3)openGift();else if(stage===5){if(closeBig())toast("🖐 图片已关闭");else galVel=3.2}}
+    else if(g==="pinch"){if(stage===3)openGift();else if(stage===5){if(!closeBig())showBig(frontCard())}else if(stage===4)toPhotos()}
+    else if(g==="peace"){if(stage===4)toPhotos();else if(stage===5){if(!closeBig())toFinale()}else if(stage===3)openGift()}
+    else if(g==="fist"){if(stage===5){if(closeBig())toast("✊ 图片已关闭");else backToCake()}else if(stage===6)backToCake()}
   }
   prevGesture=g;
 }
